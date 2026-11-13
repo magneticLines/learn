@@ -37,6 +37,31 @@
     ul, ol { color: #94a3b8; font-size: 0.9rem; margin: 12px 0 12px 24px; } li { margin-bottom: 6px; }
     .tree { font-family: "Fira Code", Consolas, monospace; font-size: 0.82rem; color: #64748b; background: #1e2030; border: 1px solid #2d3148; border-radius: 8px; padding: 16px 20px; margin: 16px 0; line-height: 1.9; }
     .tree .hi { color: #c084fc; }
+    .heap { background: #1e2030; border: 1px solid #2d3148; border-radius: 10px; padding: 16px; margin: 16px 0; font-size: 0.82rem; }
+    .heap code { font-family: Consolas, monospace; font-size: 0.76rem; color: #94a3b8; }
+    .heap-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+    .heap-title span { font-weight: 700; color: #f1f5f9; font-size: 0.95rem; }
+    .heap-gens { display: flex; gap: 8px; }
+    .gen { border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .gen.young { flex: 1; background: #1a2a1f; border: 1px solid #2f6b45; }
+    .gen.old { flex: 2; background: #2a2116; border: 1px solid #7a5520; }
+    .gen-head { display: flex; flex-direction: column; line-height: 1.5; }
+    .gen-head b { color: #f1f5f9; }
+    .gen-head span { color: #94a3b8; }
+    .young .gen-head b { color: #86efac; } .old .gen-head b { color: #fbbf24; }
+    .young-areas { display: flex; gap: 4px; }
+    .area { border-radius: 6px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.4; min-width: 0; }
+    .area b { color: #f1f5f9; } .area span { color: #cbd5e1; font-family: Consolas, monospace; font-size: 0.76rem; }
+    .area small { color: #94a3b8; font-size: 0.72rem; }
+    .area.eden { flex: 8; background: #24563a; }
+    /* min width keeps the labels readable; Eden gives up the difference */
+    .area.s0, .area.s1 { flex: 1 0 44px; background: #1f4030; padding-inline: 2px; }
+    .area.oldarea { flex: 1; background: #4a3515; justify-content: center; }
+    .gen-foot { color: #94a3b8; font-size: 0.74rem; line-height: 1.5; }
+    .heap-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; color: #94a3b8; font-size: 0.78rem; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+    .dot.dy { background: #24563a; } .dot.do { background: #4a3515; }
+    @media (max-width: 560px) { .heap-gens { flex-direction: column; } .area.s0 small, .area.s1 small { display: block; } }
     .nav-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 60px; padding-top: 24px; border-top: 1px solid #1e2030; }
     .nav-btn { font-size: 0.82rem; color: #475569; text-decoration: none; padding: 8px 16px; border: 1px solid #2d3148; border-radius: 6px; transition: all 0.15s; }
     .nav-btn:hover { color: #94a3b8; border-color: #475569; }
@@ -81,14 +106,37 @@
   <!-- 2. 分代结构 -->
   <h2 style="border-color:#c084fc;">堆的分代结构（HotSpot 视角）</h2>
 
-  <div class="tree">
-Heap（-Xms / -Xmx）
-├── <span class="hi">Young Generation（年轻代）</span>  ← -Xmn / -XX:NewRatio
-│   ├── <span class="hi">Eden</span>         约 8/10
-│   ├── <span class="hi">Survivor 0</span>   约 1/10  (from)
-│   └── <span class="hi">Survivor 1</span>   约 1/10  (to)
-└── <span class="hi">Old Generation（老年代）</span>     ← 剩余空间
-</div>
+  <!-- Widths are proportional to the default sizes: Young = 1/3 heap (NewRatio=2), Eden:S0:S1 = 8:1:1 (SurvivorRatio=8) -->
+  <div class="heap" role="img" aria-label="堆分为年轻代和老年代，年轻代占三分之一，内部 Eden、S0、S1 按 8:1:1 划分；老年代占三分之二">
+    <div class="heap-title"><span>Heap 堆</span><code>-Xms 初始大小 / -Xmx 最大大小</code></div>
+    <div class="heap-gens">
+      <div class="gen young">
+        <div class="gen-head">
+          <b>Young Generation 年轻代</b>
+          <span>约 1/3 堆</span>
+          <code>-Xmn 或 -XX:NewRatio</code>
+        </div>
+        <div class="young-areas">
+          <div class="area eden"><b>Eden</b><span>8/10</span><small>新对象在这里出生</small></div>
+          <div class="area s0"><b>S0</b><span>1/10</span><small>from</small></div>
+          <div class="area s1"><b>S1</b><span>1/10</span><small>to</small></div>
+        </div>
+        <div class="gen-foot">Eden : S0 : S1 = 8 : 1 : 1，由 <code>-XX:SurvivorRatio=8</code> 控制</div>
+      </div>
+      <div class="gen old">
+        <div class="gen-head">
+          <b>Old Generation 老年代</b>
+          <span>约 2/3 堆</span>
+          <code>堆减去年轻代，剩下的都是它</code>
+        </div>
+        <div class="area oldarea"><small>熬过多次 Minor GC 的长命对象、大对象</small></div>
+      </div>
+    </div>
+    <div class="heap-legend">
+      <span><i class="dot dy"></i>Minor GC 只回收年轻代，频繁、快</span>
+      <span><i class="dot do"></i>Major / Full GC 回收老年代，少、慢</span>
+    </div>
+  </div>
 
   <p>
     JDK 8 及之前还有 <strong>Permanent Generation（永久代）</strong>存放类元数据，
