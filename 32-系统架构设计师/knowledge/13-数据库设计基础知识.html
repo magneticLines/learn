@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数据库设计基础知识 — 综合知识 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+</head>
+<body class="knowledge">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#knowledge">← 系统架构设计师路线图</a> / 综合知识</nav>
+  <header class="hero">
+    <div class="tag">综合知识 · 13 / 21</div>
+    <h1>数据库设计基础知识</h1>
+    <p>一条告警可以有多次处理动作，两个值班员也可能同时按下确认。数据库既要方便查历史，又不能产生两次首次确认。该把哪些规则写进表结构？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">从业务对象到表和约束</a></li>
+      <li><a href="#s2">用一张坏表推导前三个范式</a></li>
+      <li><a href="#s3">查询时怎样留下没有动作的告警</a></li>
+      <li><a href="#s4">并发确认时，谁赢由哪一步决定</a></li>
+      <li><a href="#s5">访问接口与存储选型</a></li>
+      <li><a href="#s6">随堂练习</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">从业务对象到表和约束</h2>
+  <p>需求分析先列出业务问题和数据量。概念设计用实体、属性与联系画 ER 模型。逻辑设计把它转成关系和键。物理设计再根据查询频率、容量和写入代价安排索引、分区与存储。上线后还要监控、备份、演练恢复并调整设计。</p>
+  <pre><code>设备 Device(device_id, name, shop_id)
+告警 Alarm(alarm_id, device_id, occurred_at, state, version)
+人员 Staff(staff_id, name)
+处理 Action(action_id, alarm_id, staff_id, kind, acted_at)</code></pre>
+  <p>一台设备可以有多条告警，所以把 device_id 放在“多”的一侧作为外键。人员与告警之间是多对多关系，Action 记录一次具体的处理。若同一人可对同一告警多次留言，二者的编号组合不能唯一标记动作，应另设动作编号。主键要求唯一且非空，外键让非空引用指向确实存在的记录，检查约束可限制允许的状态值。</p>
+  <h2 id="s2">用一张坏表推导前三个范式</h2>
+  <p>假设每人对一条告警只能登记一次值守分工，得到 R(告警号, 人员工号, 设备号, 设备名, 人员名, 分工)。假定告警号唯一决定设备号，设备号唯一决定设备名，工号唯一决定人员名，分工由告警号和工号共同决定。这里的函数依赖 X → Y 表示相同 X 必有相同 Y。</p>
+  <p>从告警号出发能推到设备号、设备名，却推不到人员信息。从工号也推不到告警。把两者合起来能推出所有属性，去掉任一项都不行，因此二者组成候选键。若把多人姓名塞进一格，会让按人查询十分麻烦。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">步骤</th><th scope="col">要消除的问题</th><th scope="col">本例结果</th></tr></thead><tbody>
+    <tr><th scope="row">第一范式 1NF</th><td>一个属性位置装进重复组</td><td>每位值守人单独一行</td></tr>
+    <tr><th scope="row">第二范式 2NF</th><td>非主属性只依赖组合候选键的一部分</td><td>拆出人员表、告警表，分工表留两编号和分工</td></tr>
+    <tr><th scope="row">第三范式 3NF</th><td>本例中非主属性通过另一非主属性依赖键</td><td>从告警表再拆出设备表，设备名只改一次</td></tr>
+  </tbody></table></div>
+  <p>更一般地，对每条非平凡依赖 X → A，3NF 要求 X 是超键或 A 属于某个候选键。BCNF 要求决定因素 X 必须是超键。超键能唯一确定一行，候选键还要求去掉任一属性后就失去唯一性。</p>
+  <p><strong>无损连接</strong>检查拆开的关系能否通过连接还原原数据且不多出假记录。这里告警表与设备表的交集是设备号，它能确定整行设备信息，满足这次二元分解的无损条件。<strong>保持依赖</strong>检查原约束是否可在各子表分别验证。本例的各条依赖都有一张表可以直接检查。</p>
+  <h2 id="s3">查询时怎样留下没有动作的告警</h2>
+  <p>要列出每条告警的首次确认时间，没确认的也显示。关系代数里的选择筛行、投影选列、连接把不同表中满足条件的行配对。这里用左外连接保留所有告警。</p>
+  <pre><code>SELECT a.alarm_id, MIN(x.acted_at) AS first_ack
+FROM Alarm a
+LEFT JOIN Action x
+  ON x.alarm_id = a.alarm_id AND x.kind = &#x27;ACK&#x27;
+GROUP BY a.alarm_id;</code></pre>
+  <p>把动作类型条件移到 WHERE 后，右表没有匹配项时 x.kind 是 NULL，比较结果为未知，行就被过滤掉。类似地，COUNT(*) 会数保留的左表行，COUNT(x.action_id) 才只数匹配上的非空动作编号。</p>
+  <p>常按设备查最近一周的告警，可考虑 B+ 树联合索引 (device_id, occurred_at)，先定位设备，再沿有序叶子读取时间范围。单看所有设备某一天的数据时，首列没有给定，不能保证同样高效。每增加一个索引，写入时都多一份维护工作。用典型参数检查执行计划和实际扫描量再决定。</p>
+  <h2 id="s4">并发确认时，谁赢由哪一步决定</h2>
+  <p>让两台应用分别先查状态再无条件写入，两边可能都读到 OPEN。可以把前置条件和写入合为一条原子更新。下例问号代表通过 JDBC 预编译语句绑定的值。</p>
+  <pre><code>UPDATE Alarm SET state = &#x27;ACKED&#x27;, version = version + 1
+WHERE alarm_id = ? AND state = &#x27;OPEN&#x27; AND version = ?;</code></pre>
+  <p>在同一数据库事务中，只有更新一行的请求再追加确认动作并提交。更新零行时重新读取，区分不存在、已被确认和版本冲突。出现事务冲突回滚时按数据库返回的错误处理。若重复请求还需返回同一业务结果，可保存带唯一约束的请求号与处理结果。</p>
+  <p>事务的原子性保证状态和动作一起成功或撤销，隔离性约束并发可见结果，持久性让已提交结果在约定故障范围内保留。业务一致性还需正确的约束和程序逻辑。脏读读到了未提交值，不可重复读关注同一行再读时变化，幻读关注同一范围查询的行集合变化。具体隔离级别怎样实现要结合数据库判断。</p>
+  <h2 id="s5">访问接口与存储选型</h2>
+  <p>JDBC 让 Java 通过驱动取得连接、执行参数化 SQL、读取结果并控制事务。ODBC 也提供统一的数据访问接口。ORM 把对象映射到表，仍需注意循环加载关联对象触发大量小查询。服务间调用不自动加入当前连接上的本地事务。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">工作负载</th><th scope="col">候选存储</th><th scope="col">选择理由与约束</th></tr></thead><tbody>
+    <tr><th scope="row">告警确认与人员关联</th><td>关系库</td><td>需要约束、事务与连接查询</td></tr>
+    <tr><th scope="row">按设备取当前状态</th><td>键值库</td><td>单键访问简单，复杂筛选要另建索引或查询模型</td></tr>
+    <tr><th scope="row">不同厂商设备的可变配置</th><td>文档库</td><td>按文档聚合，仍需版本校验和迁移</td></tr>
+    <tr><th scope="row">按设备与时间追加海量样本</th><td>宽列或时序存储</td><td>按查询模式设计分区，防止单一热设备集中写入</td></tr>
+  </tbody></table></div>
+  <h2 id="s6">随堂练习</h2>
+  <details><summary>1. 设备名同时写在每条告警里，改名要更新一万行，属于什么异常？</summary><p>若字段表示当前设备名，属于更新异常，漏改会产生矛盾。若字段明确是发生时名称快照，则保留旧值符合业务语义。</p></details>
+  <details><summary>2. 为什么告警与工号作分工表的键，却不一定能作动作表的键？</summary><p>两张表的业务粒度不同。分工限制每个组合一次，动作允许同一组合发生多次。</p></details>
+  <details><summary>3. 把状态写入和通知外部服务放进同一个 Java 方法，能一起回滚吗？</summary><p>普通本地事务只能控制参与该事务的资源。可在更新状态时同事务写待发布事件，由后台投递，消费方按事件号去重。详见 <a href="../case/05-面向服务的架构.html">面向服务的架构</a>。</p></details>
+  <section class="review" aria-label="单项选择题">
+    <h3>考点辨析 · 原创单选</h3>
+    <fieldset>
+      <legend>关系 R(A,B,C) 的非平凡依赖由 A → B、B → C 推出，属性都不可再分。最高满足哪个范式？</legend>
+      <label><input type="radio" name="review" value="A"> A. 1NF</label>
+      <label><input type="radio" name="review" value="B"> B. 2NF</label>
+      <label><input type="radio" name="review" value="C"> C. 3NF</label>
+      <label><input type="radio" name="review" value="D"> D. BCNF</label>
+    </fieldset>
+    <details><summary>查看答案和解析</summary><p><strong>选 B。</strong>唯一候选键 A 只有一列，没有对键的部分依赖。B 不是超键，C 也不是主属性，B → C 违反第三范式。更严格的 BCNF 同样不满足。</p></details>
+  </section>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./12-软件工程基础知识.html" class="nav-btn" rel="prev">←&nbsp;软件工程基础知识</a>
+    <a href="./14-系统架构设计基础知识.html" class="nav-btn next" rel="next">系统架构设计基础知识&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>面向服务的架构 — 案例分析 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+</head>
+<body class="case">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#case">← 系统架构设计师路线图</a> / 案例分析</nav>
+  <header class="hero">
+    <div class="tag">案例分析 · 05 / 09</div>
+    <h1>面向服务的架构</h1>
+    <p>维修工单系统要同时调用库存、采购和消息平台。库存已经扣了，工单却显示超时。怎样设计服务契约，才能在恢复后知道该继续还是撤销？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">题干与作答任务</a></li>
+      <li><a href="#s2">第一问以业务能力确定数据所有者</a></li>
+      <li><a href="#s3">第二问把超时语义写进契约</a></li>
+      <li><a href="#s4">第三问用状态与补偿处理部分成功</a></li>
+      <li><a href="#s5">第四问谁决定下一步</a></li>
+      <li><a href="#s6">落地顺序与变式</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">题干与作答任务</h2>
+  <div class="callout info">三个厂商分别维护工单、库存和采购系统。旧工单程序直接写库存表，字段变化就要联动发版。新要求是工单审批后先预留备件，有货则安排维修，无货则申请采购。工单取消必须释放仍未使用的预留。服务间可能超时、重复投递或乱序，不能共享本地数据库事务。</div>
+  <p>请按面向服务架构 SOA 划分业务能力，说明服务提供者、使用者和注册发现机制的职责。设计预留契约，逐个处理超时、重复、取消和采购补偿。最后比较集中编排与事件协作。</p>
+  <h2 id="s2">第一问以业务能力确定数据所有者</h2>
+  <p>SOA 让调用方按明确契约使用业务能力。服务拥有规则与数据，对外暴露有业务含义的操作。提供者实现契约，使用者根据契约调用，服务目录或注册机制帮助查找接口说明、版本或可用地址。若地址由部署配置提供，也可以不在每次调用前查询注册中心。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">服务</th><th scope="col">独占维护的事实</th><th scope="col">对外操作或事件</th></tr></thead><tbody>
+    <tr><th scope="row">工单</th><td>是否批准、取消、可以派工</td><td>批准工单、取消工单、工单状态变更</td></tr>
+    <tr><th scope="row">库存</th><td>可用量、预留、实领和释放记录</td><td>预留、查询预留、释放、确认领用</td></tr>
+    <tr><th scope="row">采购</th><td>采购申请及其审批进度</td><td>发起申请、查询、撤销申请、到货通知</td></tr>
+    <tr><th scope="row">通知</th><td>发送记录和渠道状态</td><td>订阅派工结果，按渠道发送</td></tr>
+  </tbody></table></div>
+  <p>若只暴露“改某表某列”，客户端仍需知道字段与库存规则。让库存服务接受“预留两只轴承”后，检查余量和扣减可以在自己的本地事务里完成。跨厂协议不一致时可用适配器或企业服务总线 ESB 做格式转换与路由，库存判断仍留在库存服务。</p>
+  <h2 id="s3">第二问把超时语义写进契约</h2>
+  <pre><code>reserve(requestId, orderId, orderVersion, partId, quantity)
+  → RESERVED(reservationId, expiresAt)
+  → INSUFFICIENT(available)
+  → CONFLICT(reason)
+queryByRequest(requestId) → 当前处理状态
+release(reservationId, cancelId) → RELEASED 或当前终态</code></pre>
+  <p>工单端在发请求前持久保存业务请求号。库存端在同一事务中做请求号唯一性约束、参数摘要核对、条件预留、结果登记。相同主体和请求号且内容相同就返回原结果，相同编号却换了数量则拒绝。约定去重记录的保留时间至少覆盖可重试和补发窗口。</p>
+  <p>通信超时说明调用方不知道结果。先按原请求号查询，必要时带相同编号有限重试。一次查询没找到也可能是原请求仍在途中。只有收到明确缺货结果才转采购。用新编号盲目重发会让两次调用都被当作新业务。</p>
+  <h2 id="s4">第三问用状态与补偿处理部分成功</h2>
+  <div class="scroll"><table><thead><tr><th scope="col">已知事实</th><th scope="col">下一步</th><th scope="col">防止什么错误</th></tr></thead><tbody>
+    <tr><th scope="row">预留成功，工单尚未更新就重启</th><td>从持久化流程记录恢复，按请求号查询后推进</td><td>重复预留</td></tr>
+    <tr><th scope="row">明确缺货</th><td>以工单及需求版本为业务键发采购申请</td><td>一单多次采购</td></tr>
+    <tr><th scope="row">工单取消，预留成功消息迟到</th><td>识别已取消状态，释放迟到的未使用预留</td><td>旧消息重新激活工单</td></tr>
+    <tr><th scope="row">已领用或采购已发货</th><td>进入退料、退货或人工审批</td><td>把物理交付误当成可回滚写入</td></tr>
+    <tr><th scope="row">释放超时</th><td>保留尚需补偿的状态，有限重试并对账，超限转人工</td><td>把尚未完成的补偿当作成功</td></tr>
+  </tbody></table></div>
+  <p>这种把长流程拆成多个本地事务、失败时执行对等业务动作的思路常称为 Saga。补偿本身也可能失败。每一步都要有可查询状态、重试规则和终止条件。库存预留有有效期时，派工前还要复查预留状态，避免把已释放的库存再次承诺出去。</p>
+  <h2 id="s5">第四问谁决定下一步</h2>
+  <p><strong>编排</strong>由一个协调者根据工单状态选择预留、采购或补偿，流程清楚，便于审计，但协调者需要持久化和冗余。<strong>事件协作</strong>由各服务订阅业务事实后自行响应，增加通知或统计容易，跨服务重建全流程较难。本例可由工单流程编排预留和采购，派工完成后让通知和统计各自订阅。</p>
+  <p>为避免业务已提交而消息没发出，可在业务事务里同时写待发事件表。转发程序稍后投递，若发出后还没标记成功就重启，消息可能再发一次。消费方要将去重记录与本地业务效果一起提交。对外部短信等副作用，再看外部接口是否支持同一请求号。</p>
+  <h2 id="s6">落地顺序与变式</h2>
+  <p>先盘点直连表的使用方与业务词汇，再定义契约和异常语义，编写消费者契约测试。先把旧系统包在适配服务后，逐个切走写库路径。观察超时未决数量、重复请求、补偿积压和账实差异，确认无遗留客户端后再停旧接口。</p>
+  <details><summary>同一预留请求第一次返回缺货，隔天到货了，用原请求号重试应该自动成功吗？</summary><p>若契约承诺原结果回放，就仍返回原缺货结果。要重新评估库存，应发起经过业务确认的新尝试，绑定新版本或新请求号。</p></details>
+  <details><summary>消息队列能保证工单和库存绝对同时成功吗？</summary><p>它负责传递，两个服务仍各有提交点。需要明确中间状态、幂等、补偿和对账。若必须在同一时刻维持强约束，可重新划分服务边界。</p></details>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./04-云原生架构.html" class="nav-btn" rel="prev">←&nbsp;云原生架构</a>
+    <a href="./06-嵌入式系统架构.html" class="nav-btn next" rel="next">嵌入式系统架构&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>

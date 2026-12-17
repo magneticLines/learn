@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>系统质量属性与架构评估 — 综合知识 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+</head>
+<body class="knowledge">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#knowledge">← 系统架构设计师路线图</a> / 综合知识</nav>
+  <header class="hero">
+    <div class="tag">综合知识 · 15 / 21</div>
+    <h1>系统质量属性与架构评估</h1>
+    <p>主管说“要快、要稳、以后好改”。若只允许团队先做一件事，怎样判断这些要求谁更急、哪项决策会牵动几种质量？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">把形容词改写成六要素场景</a></li>
+      <li><a href="#s2">从属性选择设计手段</a></li>
+      <li><a href="#s3">效用树怎样从目标长到具体问题</a></li>
+      <li><a href="#s4">走一遍 ATAM 的九步</a></li>
+      <li><a href="#s5">四种评估结论怎样区分</a></li>
+      <li><a href="#s6">随堂练习</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">把形容词改写成六要素场景</h2>
+  <p>功能规定系统提供什么服务，质量属性说明特定条件下服务或系统应表现怎样。评价前先给出一个可观测的场景。把“快”拆开时，最常漏掉运行环境和量化标准。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">要素</th><th scope="col">要问什么</th><th scope="col">一次性能场景</th></tr></thead><tbody>
+    <tr><th scope="row">刺激源</th><td>谁发起</td><td>100 台采集设备</td></tr>
+    <tr><th scope="row">刺激</th><td>发生什么</td><td>每台在同一秒各提交一条新告警</td></tr>
+    <tr><th scope="row">环境</th><td>当时系统怎样运行</td><td>正常联网，报表任务同时运行，队列初始为空</td></tr>
+    <tr><th scope="row">受刺激的制品</th><td>评价哪部分</td><td>从网关接收入口到值班屏的通知链路</td></tr>
+    <tr><th scope="row">响应</th><td>系统采取什么行为</td><td>保存事件并在对应屏幕展示设备号</td></tr>
+    <tr><th scope="row">响应度量</th><td>如何判断达标</td><td>每条从入口接收到展示不超过 2 秒，漏报为 0</td></tr>
+  </tbody></table></div>
+  <p>把“入口接收”改成“温度越线”，采样等待也要计入。两题都写两秒，验收边界已经改变。再写一个可修改性场景，维护人员在开发期增加一种厂商格式，只改一个适配模块，原有设备回归全部通过，投入不超过两人日。它同样包含六要素。</p>
+  <h2 id="s2">从属性选择设计手段</h2>
+  <p>架构战术是针对某项质量响应采取的具体设计手段。写出它改变了哪段时间、哪条依赖或哪种失效结果，才能解释为什么有效。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">属性</th><th scope="col">可采取的战术</th><th scope="col">要同时查的副作用</th></tr></thead><tbody>
+    <tr><th scope="row">性能</th><td>减少重复计算、并行化独立任务、设置优先级</td><td>缓存有陈旧窗口，并行增加竞争</td></tr>
+    <tr><th scope="row">可用性</th><td>心跳发现异常、故障隔离、备用实例接管</td><td>过短超时会误切换，共享存储仍可能单点失效</td></tr>
+    <tr><th scope="row">可修改性</th><td>隐藏实现、稳定接口、延迟绑定驱动</td><td>接口抽象本身要维护</td></tr>
+    <tr><th scope="row">安全性</th><td>身份认证、最小授权、审计</td><td>身份服务成为关键依赖，需明确故障处理</td></tr>
+    <tr><th scope="row">可测试性</th><td>注入时钟、提供可观察输出、隔离外部依赖</td><td>测试接口要限制使用范围，避免泄露数据</td></tr>
+    <tr><th scope="row">易用性</th><td>提供撤销、进度反馈、明确错误恢复路径</td><td>撤销可能要求保存历史和补偿动作</td></tr>
+    <tr><th scope="row">互操作性</th><td>统一数据语义、协议适配与版本协商</td><td>转换过程可能损失精度或语义</td></tr>
+  </tbody></table></div>
+  <h2 id="s3">效用树怎样从目标长到具体问题</h2>
+  <p>把“系统效用”作为根节点，下一层放关心的属性，再拆成具体关注点，叶子写场景。给每个叶子标两项优先级，例如业务重要性和实现难度，按高、中、低记。先声明两个字母的顺序。</p>
+  <pre><code>系统效用
+├─ 性能 → 突发延迟 → 100 台同时告警，每条 2 秒内显示（高，高）
+├─ 可用性 → 切换 → 主节点退出后 30 秒内恢复接收（高，中）
+└─ 可修改性 → 接口 → 2 人日内接入一种探头（中，低）</code></pre>
+  <p>本例先分析第一条。把采样和格式处理耗时、队列等待、存储确认、下行推送列出来。若批处理固定等 2 秒才提交，光等待就可能耗尽预算，方案在实现前已暴露风险。“高、高”用来安排分析顺序，本身没有证明风险已经发生。</p>
+  <h2 id="s4">走一遍 ATAM 的九步</h2>
+  <p>架构权衡分析方法（ATAM）把业务驱动、实际方案和质量场景放在一起讨论。参与者包括决策人、架构师、实现与运维人员、最终用户代表和评估组。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">步骤</th><th scope="col">会议里做什么</th><th scope="col">留下什么</th></tr></thead><tbody>
+    <tr><th scope="row">1～3 展示</th><td>介绍评估方法，说明业务驱动，展示当前架构</td><td>统一范围、目标与架构视图</td></tr>
+    <tr><th scope="row">4～6 调查分析</th><td>识别架构方法，生成质量属性效用树，分析高优先级场景</td><td>第一批风险、敏感点与假设</td></tr>
+    <tr><th scope="row">7～8 测试方案</th><td>更广泛的参与者集体提出场景并排序，用新场景再分析架构方法</td><td>例如补上现场断网与月底大批量报表同时发生</td></tr>
+    <tr><th scope="row">9 汇报</th><td>汇总发现、风险主题和待验证问题</td><td>带证据的评估报告与后续行动</td></tr>
+  </tbody></table></div>
+  <p class="refs">方法步骤可对照 <a href="https://insights.sei.cmu.edu/documents/1962/2000_004_001_13685.pdf#page=12">卡内基梅隆大学 SEI 评审资料中的 ATAM 步骤表</a>。</p>
+  <h2 id="s5">四种评估结论怎样区分</h2>
+  <p>假设每隔 1 秒检查一次，连续三次未收到响应就切换。最坏发现等待约 3 秒，另外还要计单次等待和接管耗时。缩短间隔，发现可能更快，但探测负载增加。若把失败次数也调低，短暂抖动可能触发不必要的切换。</p>
+  <p><strong>敏感点</strong>是明显左右某项质量结果的参数或决策，如探测间隔影响发现时间。<strong>权衡点</strong>同时影响多个属性且需要权衡，如检查频率在恢复速度与额外开销间取舍。<strong>风险</strong>是可能使目标落空的决策或未知因素，如没有测过满负荷接管。<strong>非风险</strong>需要给出在特定条件下满足目标的依据，例如额定流量下的接管演练上限为 18 秒，目标为 30 秒。负载改变后要重新评估。</p>
+  <h3>什么时候选择另一种评估</h3>
+  <p>偏重变更影响时，可用 SAAM 讨论直接支持和需修改的场景，观察多个变更是否集中修改同一构件。已经发现若干候选战术、还要按收益与成本排投资顺序时，可引入成本效益分析方法 CBAM。样机测量则用来验证估计中的延迟和资源假设。</p>
+  <h2 id="s6">随堂练习</h2>
+  <details><summary>1. “采用两台机器保证高可用”缺了哪些要素？</summary><p>已经给出一种手段，但未交代谁或什么发生故障、运行环境、受影响服务、如何恢复及恢复限值。可改写成高峰时一台应用退出，其余实例在 30 秒内接管且已确认数据不丢。</p></details>
+  <details><summary>2. 缓存时长越长读得越快，却会看到旧数据，属于哪种点？</summary><p>涉及性能和新鲜度之间的权衡，是权衡点。若题目只说明时长明显影响命中率，可先识别为敏感点。</p></details>
+  <details><summary>3. 业务方忽然提出月底与断网重叠的场景，应该跳过吗？</summary><p>应补入候选场景并排序，再沿上传、积压和报表路径分析。ATAM 专门安排更广泛参与者补充场景。试着把结论写成 <a href="../paper/02-软件架构设计.html">软件架构设计</a> 中的一段。</p></details>
+  <section class="review" aria-label="单项选择题">
+    <h3>考点辨析 · 原创单选</h3>
+    <fieldset>
+      <legend>评估发现，缩短同步间隔能减小副本落后程度，却明显增加网络负载。若强调两项质量之间的取舍，这项决策应归入哪一类？</legend>
+      <label><input type="radio" name="review" value="A"> A. 已证实的非风险</label>
+      <label><input type="radio" name="review" value="B"> B. 业务参与者</label>
+      <label><input type="radio" name="review" value="C"> C. 权衡点</label>
+      <label><input type="radio" name="review" value="D"> D. 测试环境</label>
+    </fieldset>
+    <details><summary>查看答案和解析</summary><p><strong>选 C。</strong>同步间隔对两项性质都有明显影响，需要平衡新鲜度和带宽。它也是敏感参数，但题干强调相互制约，应选更具体的权衡点。</p></details>
+  </section>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./14-系统架构设计基础知识.html" class="nav-btn" rel="prev">←&nbsp;系统架构设计基础知识</a>
+    <a href="./16-软件可靠性技术.html" class="nav-btn next" rel="next">软件可靠性技术&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>

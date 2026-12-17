@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>系统架构设计基础知识 — 综合知识 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+</head>
+<body class="knowledge">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#knowledge">← 系统架构设计师路线图</a> / 综合知识</nav>
+  <header class="hero">
+    <div class="tag">综合知识 · 14 / 21</div>
+    <h1>系统架构设计基础知识</h1>
+    <p>同样是“采集、判断、通知、统计”四个方框，一张图能判断系统有没有单点故障，另一张却只能看出代码目录。怎样描述一套可以被评审的架构？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">先说明方框、箭头和约束</a></li>
+      <li><a href="#s2">用 4+1 视图避免把四类问题画在一起</a></li>
+      <li><a href="#s3">从数据怎样流动识别架构风格</a></li>
+      <li><a href="#s4">按 ABSD 把架构变成开发骨架</a></li>
+      <li><a href="#s5">特定领域架构 DSSA 如何复用</a></li>
+      <li><a href="#s6">随堂练习</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">先说明方框、箭头和约束</h2>
+  <p>软件架构关注系统中重要元素、元素之间的关系以及影响系统性质的设计决策。元素可以是模块、运行进程或部署节点。<strong>构件</strong>承担计算或存储，<strong>连接件</strong>明确交互方式，<strong>配置</strong>说明怎样组合。箭头若只写“调用”，就遗漏了谁等待、失败后谁重试、是否要求有序等关键约束。</p>
+  <pre><code>同步路径   探头 → 现场规则引擎 → 声光提示
+异步路径   规则引擎 → 本地事件日志 → 上传器 → 总部事件服务
+订阅路径   总部事件服务 → 消息通道 → 报表、工单</code></pre>
+  <p>这张运行图给出一条重要约束。现场提示不能等待总部网络。若代码里规则引擎每次都先向总部读取阈值，图中的独立性就没有实现。评审应追问阈值保存在何处、版本何时切换、过期时怎样处置。</p>
+  <h2 id="s2">用 4+1 视图避免把四类问题画在一起</h2>
+  <div class="scroll"><table><thead><tr><th scope="col">视图</th><th scope="col">主要读者想知道什么</th><th scope="col">本例需要画出的关系</th></tr></thead><tbody>
+    <tr><th scope="row">逻辑视图</th><td>业务职责如何划分</td><td>设备、告警、规则、工单怎样关联</td></tr>
+    <tr><th scope="row">开发视图</th><td>源代码怎样组织和复用</td><td>规则模块依赖抽象接口，厂商驱动实现接口</td></tr>
+    <tr><th scope="row">进程视图</th><td>哪些活动并发，怎样通信</td><td>采样线程与上传线程之间有界队列的容量和等待方式</td></tr>
+    <tr><th scope="row">物理视图</th><td>软件部署到哪些机器</td><td>规则进程驻留网关，总部两个实例是否共享同一故障域</td></tr>
+    <tr><th scope="row">场景（+1）</th><td>几张图能否共同解释一次使用</td><td>断网越线、现场提示、恢复补传、工单去重</td></tr>
+  </tbody></table></div>
+  <p>同一个逻辑模块可以部署多个进程，一台物理机也能承载多个逻辑层。拿场景把视图串起来，才容易发现“两个实例恰在同一台宿主机”这类逻辑图上看不到的问题。</p>
+  <h2 id="s3">从数据怎样流动识别架构风格</h2>
+  <div class="scroll"><table><thead><tr><th scope="col">风格</th><th scope="col">识别线索</th><th scope="col">适合本例哪一段，有什么代价</th></tr></thead><tbody>
+    <tr><th scope="row">数据流 · 管道与过滤器</th><td>每一步处理输入流，再把结果送给下一步</td><td>清洗、换算、聚合便于替换。各步要统一格式并处理下游跟不上</td></tr>
+    <tr><th scope="row">调用与返回 · 分层或主程序与子程序</th><td>上层显式调用下层并等待结果</td><td>同步查询路径清楚。跨多层调用会累积等待</td></tr>
+    <tr><th scope="row">独立构件 · 事件驱动</th><td>发布方发出事实，订阅方独立响应</td><td>新增报表无须改采集端。重放、顺序和追踪变复杂</td></tr>
+    <tr><th scope="row">数据中心 · 仓库或黑板</th><td>多个构件通过共享数据协作</td><td>统一设备目录便于共享，但模式变化牵动多方</td></tr>
+    <tr><th scope="row">虚拟机 · 解释器</th><td>把规则表示为一套指令，由解释器运行</td><td>不同工厂换规则方便，需限制执行资源并管理规则兼容性</td></tr>
+  </tbody></table></div>
+  <p><strong>黑板</strong>特别强调多个知识源根据共享的部分解逐步求解。例如温度分析先写入“过热可能”，振动分析再补充证据，控制策略选择下一个知识源。普通报表都读同一张设备表，只能说明共享仓库，未体现逐步求解。</p>
+  <h3>一次取舍怎样落笔</h3>
+  <p>如果只有一个消费者，现场要求同步得知是否点亮，直接调用最易验证。总部有三个独立团队，工单失败不能阻断统计，可让它们分别订阅。混用两种风格时仍要说明边界，尤其是现场与总部之间的第一份持久记录由谁写。</p>
+  <h2 id="s4">按 ABSD 把架构变成开发骨架</h2>
+  <p>基于架构的软件开发方法（ABSD）用架构组织需求、设计与实现。它把跨模块、代价高、难以事后弥补的要求提前处理。假定关键需求为断网 30 分钟仍能提示并保留记录。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">活动</th><th scope="col">团队具体做什么</th></tr></thead><tbody>
+    <tr><th scope="row">架构需求</th><td>访谈现场和总部，明确断网时长、输入上限、可接受损失</td></tr>
+    <tr><th scope="row">架构设计</th><td>比较全中心与现场自治，定义日志和续传协议</td></tr>
+    <tr><th scope="row">文档化</th><td>记录视图、接口、决策理由、假设与被放弃方案</td></tr>
+    <tr><th scope="row">复审</th><td>沿断网、磁盘满、恢复后重复上传三个场景逐步检查</td></tr>
+    <tr><th scope="row">实现</th><td>先打通采样到提示和一次补传的最小路径，再并行开发构件</td></tr>
+    <tr><th scope="row">演化</th><td>接入新探头时复查吞吐估算、接口和回归样例</td></tr>
+  </tbody></table></div>
+  <p>复审发现存储不足，应返回需求或设计重新权衡。即使实现尚未开始，也能用模拟事件估算日志大小。若每秒 10 条，每条 200 B，半小时净数据 3.6 MB，索引、日志头和突发余量要另计。</p>
+  <h2 id="s5">特定领域架构 DSSA 如何复用</h2>
+  <p>多个工厂共用“采集、判定、提示、归档”流程，但传感器协议和阈值不同。领域分析先找共同术语与变化点，形成领域模型。领域设计给出参考体系结构，规定驱动、规则和通道的接口。领域实现再交付可复用构件、配置模板、测试样例与构建工具，组成应用开发可用的支持环境。</p>
+  <p>做新工厂时，应用团队先选择适用的参考结构，再绑定驱动、阈值和通知方式。若某厂要求本地完全离线运行，就要检验参考结构是否隐含在线认证等假设。只复制一个工具类属于代码复用，复用一整套组件关系和约束才体现架构复用。</p>
+  <h2 id="s6">随堂练习</h2>
+  <details><summary>1. 把文件依次交给解码器、清洗器、聚合器，各步只按约定读写流，主要是什么风格？</summary><p>管道与过滤器。判断点在数据依次变换、各步通过流连接。若每一步都要等整批文件完成才交给下游，也需考虑批处理顺序风格。</p></details>
+  <details><summary>2. 图上有网关、机房和主备主机，还缺什么才能证明容灾有效？</summary><p>物理图要说明共享供电、网络等依赖，运行视图要说明故障发现和切换，场景还要检验恢复时间和数据缺口。</p></details>
+  <details><summary>3. 把每个逻辑层拆成独立服务器是否必然提高可维护性？</summary><p>不会自动提高。依赖方向清楚的进程内分层也能隔离变化。跨机拆分还增加网络失败、版本兼容和运维工作。比较 <a href="../case/03-层次式架构.html">层次式架构</a>。</p></details>
+  <section class="review" aria-label="单项选择题">
+    <h3>考点辨析 · 原创单选</h3>
+    <fieldset>
+      <legend>多个分析模块依据当前的部分诊断结论轮流补充证据，调度模块根据共享解的状态选择下一步。最符合哪种风格？</legend>
+      <label><input type="radio" name="review" value="A"> A. 黑板</label>
+      <label><input type="radio" name="review" value="B"> B. 顺序批处理</label>
+      <label><input type="radio" name="review" value="C"> C. 严格分层</label>
+      <label><input type="radio" name="review" value="D"> D. 单一解释器</label>
+    </fieldset>
+    <details><summary>查看答案和解析</summary><p><strong>选 A。</strong>多个知识源围绕共享的部分解协作，并由控制策略选择后续步骤，是黑板风格的识别线索。批处理通常有预先安排的顺序。</p></details>
+  </section>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./13-数据库设计基础知识.html" class="nav-btn" rel="prev">←&nbsp;数据库设计基础知识</a>
+    <a href="./15-系统质量属性与架构评估.html" class="nav-btn next" rel="next">系统质量属性与架构评估&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>

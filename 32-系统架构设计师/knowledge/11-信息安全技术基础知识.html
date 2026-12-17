@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>信息安全技术基础知识 — 综合知识 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+</head>
+<body class="knowledge">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#knowledge">← 系统架构设计师路线图</a> / 综合知识</nav>
+  <header class="hero">
+    <div class="tag">综合知识 · 11 / 21</div>
+    <h1>信息安全技术基础知识</h1>
+    <p>工厂要把维修报告交给外协工程师。传输途中不能泄露，收到后要能识别改动，合同结束后还要收回访问权。给文件加一次密，能完成几项？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">从资产和风险选安全目标</a></li>
+      <li><a href="#s2">加密、摘要、消息认证码、签名怎样分工</a></li>
+      <li><a href="#s3">沿着一份文件走完密钥生命周期</a></li>
+      <li><a href="#s4">身份认证以后还要按对象授权</a></li>
+      <li><a href="#s5">从防护措施走到保障与评估</a></li>
+      <li><a href="#s6">随堂练习</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">从资产和风险选安全目标</h2>
+  <p>需要保护的对象叫资产，这里包括报告原文、签发账户、密钥和审批日志。可能造成损失的事件叫威胁，能让事件发生或扩大影响的薄弱环节叫脆弱性。比如外协合同到期后账户仍长期有效，旧账户继续下载新报告就可能造成泄露。判断风险还要看发生可能性、影响范围和已有控制。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">要回答的问题</th><th scope="col">安全属性</th><th scope="col">可观察的证据</th></tr></thead><tbody>
+    <tr><th scope="row">谁能看到原文</th><td>机密性</td><td>未获授权的身份无法取得原文和解密权限</td></tr>
+    <tr><th scope="row">报告有没有被悄悄改动</th><td>完整性</td><td>修改后的文件无法通过完整性校验</td></tr>
+    <tr><th scope="row">值班时能否取到文件</th><td>可用性</td><td>主存储不可用时能在约定时间内恢复读取</td></tr>
+    <tr><th scope="row">发布者身份能否核实</th><td>真实性</td><td>验证签名并核实公钥与签发者的绑定</td></tr>
+    <tr><th scope="row">发生争议能否追溯</th><td>可追责性</td><td>记录经办人、审批、版本和操作时间，限制日志改写</td></tr>
+  </tbody></table></div>
+  <h2 id="s2">加密、摘要、消息认证码、签名怎样分工</h2>
+  <p><strong>对称加密</strong>让通信双方使用同一个秘密密钥，适合处理大文件。带认证的加密模式还会生成认证标签，解密时先验证标签，失败就拒绝使用明文。<strong>非对称密码</strong>有公开和保密两部分。加密场景可用接收方的公钥保护文件密钥，只有持相应私钥的一方能够解开。签名场景则由签发方的私钥签名，验证者用签发方公钥验签。两种用途要分别选合适的算法和密钥。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">机制</th><th scope="col">验证者需要什么</th><th scope="col">能解决什么，边界在哪</th></tr></thead><tbody>
+    <tr><th scope="row">散列摘要，如 SHA-256</th><td>原文与可信的参考摘要</td><td>识别变化。若文件和参考值一起被换掉，单纯比较无法证明来源</td></tr>
+    <tr><th scope="row">消息认证码，如 HMAC</th><td>双方共享的秘密</td><td>识别篡改和无密钥者伪造。双方都能生成相同的码，难以向第三方区分是谁发的</td></tr>
+    <tr><th scope="row">数字签名</th><td>签名、被签内容和可信公钥</td><td>核验来源和完整性，能为不可否认性提供证据。文件仍可能完全可读</td></tr>
+  </tbody></table></div>
+  <p>想象把旧报告重新发送一次，原签名仍然有效。因此要把报告编号、版本、适用工厂和有效期也纳入签名范围，接收方再查当前版本与撤销状态。数字证书帮助把主体身份和公钥绑在一起，还需校验证书链、有效期与用途。</p>
+  <h2 id="s3">沿着一份文件走完密钥生命周期</h2>
+  <p>上传时为文件生成独立的数据密钥，用成熟密码库的认证加密接口处理原文，例如 AES-GCM。同一密钥下必须保证 nonce 不重复。密钥管理服务用上层密钥保护数据密钥，存储中保留密文、认证标签、nonce、被保护的数据密钥和密钥版本。这样分层管理的做法称为信封加密。</p>
+  <p>读取时先验证身份和对象权限，再由获准的服务请求解开数据密钥。更换上层密钥时可重新包装各份数据密钥，避免重写全部大文件。若数据密钥自身泄露，只换上层包装就不够，需要评估泄露范围并用新密钥重新保护数据。退役前先验证历史备份能否按保留策略恢复。</p>
+  <p class="refs">技术参考见 <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html">OWASP 加密存储指南</a> 与 <a href="https://csrc.nist.gov/pubs/fips/186-5/final">NIST 数字签名标准</a>。</p>
+  <h2 id="s4">身份认证以后还要按对象授权</h2>
+  <p>认证回答“谁在操作”。授权判断“这个人此刻能否对这份报告做这个动作”。自主访问控制 DAC 允许所有者在策略允许的范围分配权限，强制访问控制 MAC 依赖统一安全标签和规则。这里的 MAC 与消息认证码同名缩写，要从语境判断。</p>
+  <p>按角色控制 RBAC 可以规定“维修员可读、主管可批”。再用属性控制 ABAC 检查维修员所属工厂、报告归属、合同状态和当前时段。服务端每次请求都要判断，缺少必要属性时默认拒绝。把下载按钮隐藏只改善界面，不能代替后台授权。</p>
+  <pre><code>允许下载 = 已认证 且 角色允许读取 且 报告工厂在授权范围内
+           且 合同有效 且 报告处于已发布状态</code></pre>
+  <p class="refs">核对 <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP 授权指南</a> 中关于默认拒绝与逐次检查的建议。</p>
+  <h2 id="s5">从防护措施走到保障与评估</h2>
+  <p>面向请求激增，可以限制单个租户的速率、隔离下载与在线确认的资源池，队列满时优先保证告警功能。面向误操作，可以限制批量导出、要求复核并记录操作。每项措施都要指定负责人、测试条件和失效时的处置办法。</p>
+  <p>验收时准备同厂、跨厂、过期、权限刚收回四组测试身份，分别覆盖列表、详情、下载和缓存链接。对已合法下载到外部终端的副本，收回在线权限无法自动清除，仍需交付管理和保留规则。把这种控制后依旧存在的风险写进评估报告。综合练习见 <a href="../case/08-安全架构.html">安全架构</a>。</p>
+  <h2 id="s6">随堂练习</h2>
+  <details><summary>1. 文件旁附了一个公开摘要，能证明文件由主管批准吗？</summary><p>不能。缺少可信的来源绑定。可验证主管对文件版本及批准动作的签名，并核查批准时的权限与记录。</p></details>
+  <details><summary>2. 甲要向乙保密传送文件并让乙验明甲的身份，分别使用谁的密钥？</summary><p>用乙的加密公钥保护文件密钥，由乙的私钥恢复。甲用自己的签名私钥签发，乙用甲的可信签名公钥验证。</p></details>
+  <details><summary>3. 有有效签名的旧配置可以直接覆盖新版本吗？</summary><p>不能由签名单独决定。校验发布范围、版本单调性和撤销信息，并设计单独授权的回退流程。</p></details>
+  <section class="review" aria-label="单项选择题">
+    <h3>考点辨析 · 原创单选</h3>
+    <fieldset>
+      <legend>多人可独立验证报告由某一主管签发，各验证者又不应具备替主管签发的能力。应优先选择什么？</legend>
+      <label><input type="radio" name="review" value="A"> A. 共享 HMAC 密钥</label>
+      <label><input type="radio" name="review" value="B"> B. 数字签名及可信公钥</label>
+      <label><input type="radio" name="review" value="C"> C. 只附散列值</label>
+      <label><input type="radio" name="review" value="D"> D. 对所有人共享文件解密密钥</label>
+    </fieldset>
+    <details><summary>查看答案和解析</summary><p><strong>选 B。</strong>数字签名分开了签发能力和验证能力。HMAC 共享同一秘密，验证者也能生成认证码。公开摘要缺少可信主体绑定，解密能力本身也不能证明签发者身份。</p></details>
+  </section>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./10-信息系统基础知识.html" class="nav-btn" rel="prev">←&nbsp;信息系统基础知识</a>
+    <a href="./12-软件工程基础知识.html" class="nav-btn next" rel="next">软件工程基础知识&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>

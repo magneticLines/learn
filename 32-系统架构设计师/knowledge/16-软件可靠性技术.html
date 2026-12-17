@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>软件可靠性技术 — 综合知识 · 系统架构设计师</title>
+  <link rel="stylesheet" href="../lesson.css">
+  <script src="../labs.js" defer></script>
+</head>
+<body class="knowledge">
+<main class="page" id="top">
+  <nav class="breadcrumb"><a href="../architect-roadmap.html#knowledge">← 系统架构设计师路线图</a> / 综合知识</nav>
+  <header class="hero">
+    <div class="tag">综合知识 · 16 / 21</div>
+    <h1>软件可靠性技术</h1>
+    <p>甲系统一个月中断一次，修了两小时。乙系统中断十次，每次两分钟。主管说乙更可用，值班员却嫌乙总出错。两人的判断可以同时成立吗？</p>
+  </header>
+  <nav class="toc" aria-label="本课目录">
+    <ol>
+      <li><a href="#s1">先确定观察的是连续运行还是恢复能力</a></li>
+      <li><a href="#s2">从修复记录到两个常用模型</a></li>
+      <li><a href="#s3">串联、并联与三取二逐个推导</a></li>
+      <li><a href="#s4">避错、容错和恢复分别做什么</a></li>
+      <li><a href="#s5">如何组织可靠性测试和管理</a></li>
+      <li><a href="#s6">随堂练习</a></li>
+    </ol>
+  </nav>
+  <h2 id="s1">先确定观察的是连续运行还是恢复能力</h2>
+  <p><strong>缺陷</strong>是程序或设计中潜在的问题。某次输入触发缺陷，系统可能进入错误的内部状态。错误传播到服务边界，造成对外行为偏离约定，就发生了<strong>失效</strong>。例如日期计算漏掉跨月情况，队列算错到期时间，最终让工单提前关闭。</p>
+  <p>可靠度 R(t) 表示给定条件和时间区间内系统连续完成规定功能的概率。可用度看需要服务时系统处于可用状态的程度。按 30 天共 720 小时、所有中断都计入且没有重叠，甲的可用度为 718/720 ≈ 99.72%，乙为 (720 − 20/60)/720 ≈ 99.95%。乙停得更短，但记录到的中断次数更多。仅凭一个月记录还不能精确估算下一次任务无失效的概率。</p>
+  <h2 id="s2">从修复记录到两个常用模型</h2>
+  <p>若平均正常运行 999 小时，平均修复时间 MTTR 为 1 小时，按交替运行与修复的稳态模型，可用度 A = 正常时间 / (正常时间 + 修复时间) = 99.9%。题目常把两次故障之间的平均运行时长记为 MTBF，也有材料把完整周期记作间隔时间。先看给定数是否已经包含修复时间，避免多加一次。</p>
+  <p>假定某模块在任务期内有恒定失效率 λ，每小时 0.001，且任务中不考虑修复。按指数分布，R(t) = e^(−λt)。运行 100 小时，R ≈ e^(−0.1) ≈ 0.9048。这个模型下首次失效前的平均时间 MTTF 为 1/λ = 1000 小时。这不表示使用到第 1000 小时才会坏。</p>
+  <div class="lab" data-lab="reliability"></div>
+  <p>软件的失效往往由特定输入触发。新版本修掉一批缺陷或流量分布改变，失效率可能随之改变。用恒定失效率计算时，要说明版本、使用环境、观察区间没有显著变化的假设。</p>
+  <h2 id="s3">串联、并联与三取二逐个推导</h2>
+  <p>假定同一任务期内，A 成功概率 0.99，B 为 0.98，且相互独立。先用一句话写出业务成功条件，再决定是相乘还是求补。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">结构</th><th scope="col">成功条件</th><th scope="col">计算</th></tr></thead><tbody>
+    <tr><th scope="row">串联</th><td>两者都成功</td><td>0.99 × 0.98 = 0.9702</td></tr>
+    <tr><th scope="row">并联</th><td>至少一个成功</td><td>1 − (1 − 0.99)(1 − 0.98) = 0.9998</td></tr>
+    <tr><th scope="row">三取二</th><td>三个相同独立单元至少两个正确，表决器可靠</td><td>三者全对 R³ 加恰有两者对 3R²(1−R)，R = 0.99 时为 0.999702</td></tr>
+  </tbody></table></div>
+  <p>若并联前有一个可靠度 0.99 的公共网关，且网关与后端独立，总可靠度变成 0.99 × 0.9998 = 0.989802。所有副本共用同一错误配置时，独立假设也不再成立。备用机需要检测和切换时，还得另算切换是否成功。</p>
+  <h2 id="s4">避错、容错和恢复分别做什么</h2>
+  <p>评审规则、约束输入与自动化测试帮助减少缺陷进入版本。运行时容错则承认故障仍会发生。错误检测靠约束、冗余校验或超时，隔离靠独立资源池和故障域，恢复可以从检查点重放日志，或让健康副本接管。</p>
+  <div class="scroll"><table><thead><tr><th scope="col">技术</th><th scope="col">执行方式</th><th scope="col">特有难点</th></tr></thead><tbody>
+    <tr><th scope="row">N 版本程序设计</th><td>独立实现同一规格，执行后由表决机制选择结果</td><td>需求歧义可能造成共同错误，浮点结果需约定比较容差</td></tr>
+    <tr><th scope="row">恢复块</th><td>先运行主块，验收测试失败则回到检查点并试后备块</td><td>验收判据必须可靠，已发送的外部通知很难撤销</td></tr>
+    <tr><th scope="row">重试与降级</th><td>暂时失败则有限重试，非核心功能可延后</td><td>重复副作用需要幂等，集中重试可能加重过载</td></tr>
+  </tbody></table></div>
+  <h2 id="s5">如何组织可靠性测试和管理</h2>
+  <p>制定目标时先区分失效严重程度和使用剖面。若现场 80% 是日常采样、15% 是阈值变更、5% 是断线恢复，统计试验应按这种业务分布抽样。再单独加长时间运行、极限负载和恢复演练。刻意放大的故障场景比例不能直接当作现场发生频率。</p>
+  <p>记录每次失效的版本、输入、持续时间、影响和修复原因。修复后重放原序列，并回归相似功能。比较各轮单位使用时间的失效数和修复时长，判断可靠性增长趋势。测试中零失效也只是有限样本下的观察。设计恢复目标时继续做 <a href="../paper/04-系统的可靠性分析与设计.html">系统的可靠性分析与设计</a>。</p>
+  <h2 id="s6">随堂练习</h2>
+  <details><summary>1. 两个 0.9 的独立模块只要一个工作即可，为什么不能相加得 1.8？</summary><p>同时成功的部分被计算了两次。求两者都失败的概率 0.1 × 0.1 = 0.01，再取补得到 0.99。</p></details>
+  <details><summary>2. 三个副本复制同一个程序，在同一个输入上必定触发同一个缺陷，可以套独立公式吗？</summary><p>不可以。共同原因会让失效相关。应分析共同规格、实现、配置与部署依赖，再决定是否需要设计多样性。</p></details>
+  <details><summary>3. 平均正常运行 99 小时，修复从 1 小时降为 0.5 小时，改变了什么？</summary><p>稳态可用度从 99% 提升到 99/99.5 ≈ 99.50%。给定的平均正常运行时长未变，不能由此断言失效更少。</p></details>
+  <section class="review" aria-label="单项选择题">
+    <h3>考点辨析 · 原创单选</h3>
+    <fieldset>
+      <legend>入口可靠度为 0.99，入口后有两个相互独立的 0.9 节点，任一正常即可。入口与后端也独立，任务可靠度是多少？</legend>
+      <label><input type="radio" name="review" value="A"> A. 0.81</label>
+      <label><input type="radio" name="review" value="B"> B. 0.891</label>
+      <label><input type="radio" name="review" value="C"> C. 0.99</label>
+      <label><input type="radio" name="review" value="D"> D. 0.9801</label>
+    </fieldset>
+    <details><summary>查看答案和解析</summary><p><strong>选 D。</strong>两个后端同时失败的概率为 0.01，并联成功为 0.99。还要乘上必经入口的 0.99，得 0.9801。单选 0.99 忽略了一段串联路径。</p></details>
+  </section>
+  <a class="back" href="#top">↑ 回到本课目录</a>
+  <nav class="nav-footer" aria-label="相邻课程">
+    <a href="./15-系统质量属性与架构评估.html" class="nav-btn" rel="prev">←&nbsp;系统质量属性与架构评估</a>
+    <a href="./17-软件架构的演化和维护.html" class="nav-btn next" rel="next">软件架构的演化和维护&nbsp;→</a>
+  </nav>
+</main>
+</body>
+</html>
